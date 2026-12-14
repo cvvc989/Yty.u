@@ -1,0 +1,52 @@
+name: Build APK
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Unpack project
+        run: |
+          ZIP=$(ls project*.zip | head -n 1)
+          test -f "$ZIP" || { echo "Upload project.zip to the repository root"; exit 1; }
+          rm -rf build
+          mkdir build
+          unzip -q "$ZIP" -d build
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Accept Android licenses
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+
+      - name: Build debug APK
+        working-directory: build
+        run: |
+          for i in 1 2 3; do
+            gradle assembleDebug --no-daemon && exit 0
+            echo "Build failed, retry $i (Maven may be rate limiting)"
+            sleep 30
+          done
+          exit 1
+
+      - name: Publish APK as a release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp build/app/build/outputs/apk/debug/app-debug.apk AstralMusic.apk
+          gh release create "build-${{ github.run_number }}" AstralMusic.apk \
+            --title "Astral music build ${{ github.run_number }}" --notes "Debug APK"
